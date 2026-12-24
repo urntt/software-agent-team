@@ -127,6 +127,11 @@ were cleaned while the prior Docker baseline was preserved.
   gates, bounded typed corrections, run controls, attributable delivery,
   export, and uninstall. The [journey contract](docs/product-demo-slice.md)
   and [terminal contract](docs/terminal-interface.md) own the details.
+  Product Planning now uses finite clarification, proposal-revision, and
+  response-repair defaults, and product execution uses one artifact repair.
+  Agent count and the approved iteration limit remain plan-approval values
+  rather than hidden product ceilings. A Planning failure prints the saved
+  `planning/<run_id>/` directory and the last correction diagnostic.
 - The Controller owns lifecycle, permissions, snapshots, budgets, and evidence.
   Historical tool warnings cannot override a valid final submission solely
   because their text contains an error; native completion, session identity,

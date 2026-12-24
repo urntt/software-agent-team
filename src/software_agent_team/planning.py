@@ -3760,6 +3760,7 @@ def _planning_correction_reasons(
         "planning_criterion_specialist_required": "specialist Reviewer",
         "planning_review_task_scope": "Reviewer task scope",
         "planning_writer_criterion_coverage": "writer task coverage",
+        "planning_writer_workspace_dependency_order": "writer workspace order",
         "planning_requirement_acceptance_coverage": "requirement coverage",
         "planning_quality_dependency_coverage": "quality Agent dependencies",
     }
@@ -5275,17 +5276,31 @@ class PlanningProposalBody(BaseModel):
                 )
             )
             conflicts = ", ".join(
-                f"{first} <> {second}" for first, second in unordered_writer_pairs
+                (
+                    f"{first} ({implementation_by_id[first].workspace_scope}) <> "
+                    f"{second} ({implementation_by_id[second].workspace_scope})"
+                )
+                for first, second in unordered_writer_pairs
             )
             raise _planning_model_invariant(
                 "planning_writer_workspace_dependency_order",
                 (
                     "overlapping writer workspace scopes must be dependency "
-                    f"ordered: {conflicts}"
+                    "ordered or made disjoint: "
+                    f"{conflicts}. Add a dependency so one writer waits for "
+                    "the other, or narrow the overlapping workspace_scope "
+                    "values. The controller does not choose writer order."
                 ),
                 paths=tuple(
-                    f"/proposal/agents/{agent_ids.index(agent_id)}/dependencies"
+                    path
                     for agent_id in involved_writer_ids
+                    for path in (
+                        (f"/proposal/agents/{agent_ids.index(agent_id)}/dependencies"),
+                        (
+                            "/proposal/agents/"
+                            f"{agent_ids.index(agent_id)}/workspace_scope"
+                        ),
+                    )
                 ),
                 subjects=_planning_subjects(
                     *(
@@ -9660,7 +9675,9 @@ def _style_planning_overview(lines: list[str], *, color: bool) -> str:
             code = "1;36"
         elif stripped.endswith(":") and not stripped.startswith("-"):
             code = "1"
-        elif stripped.startswith(("Budget:", "Execution:")):
+        elif stripped.startswith(
+            ("Budget:", "Execution:", "Proposed implementation iterations:")
+        ):
             code = "36"
         elif stripped.startswith(("Risk:", "Risks:")):
             code = "33"
@@ -9757,10 +9774,11 @@ def _render_concise_planning_overview(
 
     waves = " → ".join(" + ".join(wave) for wave in plan.execution_waves())
     lines.append(f"  Execution: {waves}")
+    lines.append(f"  Limits: up to {plan.max_concurrency} Agent(s) at once")
     lines.append(
-        "  Limits: "
-        f"up to {plan.max_concurrency} Agent(s) at once; "
-        f"{plan.iteration_limit} implementation iteration(s)"
+        "  Proposed implementation iterations: "
+        f"{plan.iteration_limit} "
+        "(approve this count before execution; choose e to edit safe limits)"
     )
     budget = f"${plan.budget.max_estimated_cost_usd} task ceiling"
     if budget_usage is not None:
@@ -9843,6 +9861,11 @@ def render_planning_overview(
     lines = [
         "Planning overview",
         "  Task-specific plan (requires approval):",
+        (
+            "  Proposed implementation iterations: "
+            f"{plan.iteration_limit} "
+            "(approve this count before execution; choose e to edit safe limits)"
+        ),
         "  Product definition and scope:",
     ]
     lines.extend(_render_prefixed_text("  Product: ", brief.title))
@@ -10197,7 +10220,11 @@ def render_planning_overview(
             "  Controller limits:",
             f"    - execution order: {waves}",
             f"    - maximum parallel Agents: {plan.max_concurrency}",
-            f"    - implementation iterations: {plan.iteration_limit}",
+            (
+                "    - proposed implementation iterations: "
+                f"{plan.iteration_limit} "
+                "(user-approved before execution)"
+            ),
             f"    - model routing: {plan.model_routes.mode.value}",
             "    - authorized model switches: "
             + (
@@ -10278,6 +10305,60 @@ def _fsync_directory(path: Path) -> None:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+def summarize_planning_failure_evidence(evidence_directory: Path) -> str | None:
+    """Return a concise last correction diagnostic from saved Planning turns."""
+
+    session_path = evidence_directory / "session.json"
+    if (
+        evidence_directory.is_symlink()
+        or not evidence_directory.is_dir()
+        or session_path.is_symlink()
+        or not session_path.is_file()
+    ):
+        return None
+    try:
+        session = PlanningSession.model_validate_json(
+            session_path.read_text(encoding="utf-8")
+        )
+    except (OSError, ValidationError, ValueError):
+        return None
+    if session.turn_count < 1:
+        return None
+    turn_path = evidence_directory / "turns" / f"{session.turn_count:03d}.json"
+    if turn_path.is_symlink() or not turn_path.is_file():
+        return None
+    try:
+        turn = PlanningTurn.model_validate_json(turn_path.read_text(encoding="utf-8"))
+    except (OSError, ValidationError, ValueError):
+        return None
+    parts: list[str] = []
+    if turn.semantic_correction_outcome is not None:
+        parts.append(turn.semantic_correction_outcome.value)
+    if turn.response_validation is not None:
+        seen: set[str] = set()
+        messages: list[str] = []
+        for issue in turn.response_validation.issues:
+            label = (
+                issue.message
+                if issue.invariant_id is None
+                else f"{issue.invariant_id}: {issue.message}"
+            )
+            if label in seen:
+                continue
+            seen.add(label)
+            messages.append(label)
+            if len(messages) == 3:
+                break
+        if messages:
+            parts.append("; ".join(messages))
+    elif turn.validation_error is not None:
+        parts.append(turn.validation_error)
+    if not parts:
+        return None
+    summary = " | ".join(parts)
+    return summary[:500]
 
 
 class PlanningStore:

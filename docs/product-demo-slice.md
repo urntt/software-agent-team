@@ -183,7 +183,8 @@ The user may answer in ordinary language. SAT then:
    Agent work assignments and their derived write/read-only authority, proposed
    Agents and rationales, dependencies, permissions, workspace scopes, model,
    provider-liveness and optional whole-run deadline authority,
-   execution waves, concurrency, iterations, and budgets. Fixed
+   execution waves, concurrency, the proposed implementation iteration
+   count highlighted for approval, and budgets. Fixed
    execution-profile constraints, lifecycle safeguards, and Review definitions
    are summarized by default and can be shown or hidden losslessly without a
    model call or plan revision; and

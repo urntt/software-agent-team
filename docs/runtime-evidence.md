@@ -663,6 +663,10 @@ planning/<run_id>/
 └── approvals/
     └── <revision>.json
 
+If product Planning fails before approval, the CLI prints this run directory
+and a concise summary of the last correction or validation diagnostic. The
+complete turn evidence remains in the private files above.
+
 self-checks/<run_id>/
 ├── 0001-task_admission.json
 └── 0002-plan_execution.json

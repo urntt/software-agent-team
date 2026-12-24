@@ -175,7 +175,8 @@ Choose the next response by decision value:
   project repository. Use `repository` for the whole project or a canonical
   `repository/path` for a narrower scope. Never repeat the destination/project
   directory, use a leading `./`, or end a scope with `/`. Parallel writers must
-  use disjoint scopes.
+  use disjoint scopes. If two writer scopes overlap, add a dependency so one
+  writer waits for the other; do not leave overlapping writers unordered.
 - `expected_paths` is a non-binding forecast of paths likely to be relevant to
   one task. It is not a list of required outputs, a completion checklist, or a
   permission boundary. Do not list a path merely because the starter or
