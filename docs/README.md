@@ -16,6 +16,7 @@ references so that each fact has one clear owner.
 | Maintain or verify acceptance criteria for the guided installation-to-delivery journey | [`product-demo-slice.md`](product-demo-slice.md) |
 | Understand or implement Adaptive Planning, task-defined teams, progress, controls, and model routing | [`adaptive-orchestration.md`](adaptive-orchestration.md) |
 | Install, configure a provider/model default, export local data, or uninstall | [`installation.md`](installation.md) |
+| Get a one-page execution lifecycle and `src/` module map | [`architecture-overview.md`](architecture-overview.md) |
 | Prepare, publish, or verify a SAT version and stable/dev channel | [`releases.md`](releases.md) |
 | Understand runtime authority, semantic responses, artifacts, persisted evidence, or safety boundaries | [`runtime-evidence.md`](runtime-evidence.md) |
 | Prepare and inspect a controlled Phase 1 provider-backed evaluation | [`phase1-runbook.md`](phase1-runbook.md) |
@@ -29,6 +30,9 @@ references so that each fact has one clear owner.
 ## Document Roles
 
 - `README.md` is the user-facing public entry point and quick start.
+- `architecture-overview.md` is a concise contributor map of the execution
+  lifecycle and `src/` modules; detailed contracts remain in the owning
+  documents.
 - `installation.md` is the user and operator reference for the supported
   install, configuration, update, export, and uninstall lifecycle.
 - `releases.md` is the maintainer procedure for version changes, release

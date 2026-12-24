@@ -113,4 +113,5 @@ jobs:
             --generate-notes \
             --title "SAT ${GITHUB_REF_NAME#v}" \
             "dist/sat-release.json#SAT release identity manifest" \
-            "dist/bootstrap.sh#SAT stable installation bootstrap"
+            "dist/bootstrap.sh#SAT stable installation bootstrap" \
+            "dist/SHA256SUMS#SAT release asset checksums"

@@ -37,6 +37,12 @@ def test_release_workflow_gates_exact_tag_before_one_release_publication() -> No
     assert "--verify-tag" in workflow
     assert "dist/sat-release.json" in workflow
     assert "dist/bootstrap.sh" in workflow
+    publish_step = workflow.split(
+        "- name: Publish immutable-identity release", maxsplit=1
+    )[1]
+    assert "dist/SHA256SUMS" in publish_step
+    assert "dist/sat-release.json" in publish_step
+    assert "dist/bootstrap.sh" in publish_step
 
 
 def test_main_and_pull_requests_run_checks_without_publishing() -> None:
