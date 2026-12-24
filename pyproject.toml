@@ -20,6 +20,7 @@ sat = "software_agent_team.entrypoint:main"
 
 [dependency-groups]
 dev = [
+  "pyright>=1.1.400,<2",
   "pytest>=8.4,<9",
   "ruff>=0.12,<1",
 ]
@@ -34,3 +35,35 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+# Static typing baseline for the py.typed package.
+# Pyright is the checker: this uv/Pydantic v2 tree type-checks without a plugin,
+# and a first pass found fewer findings than mypy (312 vs 414 in basic/default).
+# typeCheckingMode stays "basic" because strict mode reports a large legacy set.
+# The deferred rules below currently fail on existing patterns such as
+# Literal[CONSTANT] aliases, Pydantic field overrides, and optional narrowing.
+# CI still enforces the remaining basic diagnostics, including missing imports
+# and undefined names. Re-enable a deferred rule only after that category is clean.
+[tool.pyright]
+include = ["src"]
+pythonVersion = "3.12"
+typeCheckingMode = "basic"
+venvPath = "."
+venv = ".venv"
+reportArgumentType = false
+reportAssignmentType = false
+reportAttributeAccessIssue = false
+reportCallIssue = false
+reportGeneralTypeIssues = false
+reportIncompatibleVariableOverride = false
+reportIndexIssue = false
+reportInvalidTypeForm = false
+reportOperatorIssue = false
+reportOptionalIterable = false
+reportOptionalMemberAccess = false
+reportOptionalOperand = false
+reportOptionalSubscript = false
+reportPossiblyUnboundVariable = false
+reportReturnType = false
+reportUnhashable = false
+reportUnsupportedDunderAll = false
