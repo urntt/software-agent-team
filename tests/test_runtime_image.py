@@ -1,6 +1,7 @@
 """Reproducibility checks for the shared Python sandbox image."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -14,6 +15,37 @@ VALIDATION_ROOT = REPOSITORY_ROOT / "profiles" / "python" / "validation"
 PORTABLE_LOCK = REPOSITORY_ROOT / "tests" / "fixtures" / "portable-registry.uv.lock"
 RUNTIME_IMAGE = "sat-python-quality:phase1-v10"
 PINNED_REQUIREMENT = re.compile(r"^[a-z0-9][a-z0-9._-]*==[^ ;]+(?: ; [a-z0-9_' .=]+)?$")
+REQUIRE_RUNTIME_IMAGE_ENVIRONMENT_VARIABLE = "SAT_REQUIRE_RUNTIME_IMAGE"
+
+
+def built_runtime_image() -> tuple[str, str]:
+    """Return Docker and the configured image ID, or skip when unprepared.
+
+    Local checkouts keep the historical skip so ``make check`` does not acquire
+    a Docker prerequisite. CI sets ``SAT_REQUIRE_RUNTIME_IMAGE=1`` after
+    building the image, which turns those skips into failures.
+    """
+
+    required = os.environ.get(REQUIRE_RUNTIME_IMAGE_ENVIRONMENT_VARIABLE) == "1"
+    docker = shutil.which("docker")
+    if docker is None:
+        message = "Docker is not installed; static helper checks remain covered"
+        if required:
+            pytest.fail(message)
+        pytest.skip(message)
+    inspected = subprocess.run(
+        [docker, "image", "inspect", "--format", "{{.Id}}", RUNTIME_IMAGE],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if inspected.returncode != 0:
+        message = "the configured runtime image is not built in this checkout"
+        if required:
+            pytest.fail(message)
+        pytest.skip(message)
+    return docker, inspected.stdout.strip()
 
 
 def requirement_lines(path: Path) -> tuple[str, ...]:
@@ -103,18 +135,7 @@ def test_runtime_image_uses_content_pinned_base_and_dependency_lock() -> None:
 def test_runtime_image_can_refresh_a_portable_lock_offline(tmp_path: Path) -> None:
     """The writer helper can update project metadata without private sources."""
 
-    docker = shutil.which("docker")
-    if docker is None:
-        pytest.skip("Docker is not installed; static helper checks remain covered")
-    inspected = subprocess.run(
-        [docker, "image", "inspect", "--format", "{{.Id}}", RUNTIME_IMAGE],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    if inspected.returncode != 0:
-        pytest.skip("the configured runtime image is not built in this checkout")
+    docker, image_id = built_runtime_image()
 
     project = tmp_path / "project"
     shutil.copytree(REPOSITORY_ROOT / "profiles" / "python" / "seed", project)
@@ -148,7 +169,7 @@ def test_runtime_image_can_refresh_a_portable_lock_offline(tmp_path: Path) -> No
             f"{project}:/seed:ro",
             "--workdir",
             "/work",
-            inspected.stdout.strip(),
+            image_id,
             "sh",
             "-ec",
             "cp -R /seed /work/project; cd /work/project; uv sync --dev; "
@@ -174,18 +195,7 @@ def test_runtime_image_can_refresh_a_portable_lock_offline(tmp_path: Path) -> No
 
 
 def test_runtime_lock_helper_reports_bounded_cache_capacity_failure() -> None:
-    docker = shutil.which("docker")
-    if docker is None:
-        pytest.skip("Docker is not installed; static helper checks remain covered")
-    inspected = subprocess.run(
-        [docker, "image", "inspect", "--format", "{{.Id}}", RUNTIME_IMAGE],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    if inspected.returncode != 0:
-        pytest.skip("the configured runtime image is not built in this checkout")
+    docker, image_id = built_runtime_image()
 
     completed = subprocess.run(
         [
@@ -203,7 +213,7 @@ def test_runtime_lock_helper_reports_bounded_cache_capacity_failure() -> None:
             "65532:65532",
             "--tmpfs",
             "/tmp:rw,nosuid,nodev,size=32m,mode=1777",
-            inspected.stdout.strip(),
+            image_id,
             "sat-project-lock",
             "--self-test",
         ],
@@ -235,21 +245,7 @@ def test_runtime_image_consumes_a_portable_registry_lock_offline(
 ) -> None:
     """Exercise exact commands with real uv and the frozen public cache."""
 
-    docker = shutil.which("docker")
-    if docker is None:
-        pytest.skip(
-            "Docker is not installed; the static image contract remains covered"
-        )
-    inspected = subprocess.run(
-        [docker, "image", "inspect", "--format", "{{.Id}}", RUNTIME_IMAGE],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    if inspected.returncode != 0:
-        pytest.skip("the configured runtime image is not built in this checkout")
-    image_id = inspected.stdout.strip()
+    docker, image_id = built_runtime_image()
     assert re.fullmatch(r"sha256:[0-9a-f]{64}", image_id)
 
     project = tmp_path / "project"

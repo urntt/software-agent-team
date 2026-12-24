@@ -51,6 +51,22 @@ def test_main_and_pull_requests_run_checks_without_publishing() -> None:
     assert "make setup" in workflow
     assert "make check" in workflow
     assert "gh release create" not in workflow
+    assert "  typecheck:" in workflow
+    assert "uv run --frozen pyright" in workflow
+    assert "  runtime-image:" in workflow
+    assert "docker build --tag sat-python-quality:phase1-v10 runtime/python" in workflow
+    assert 'SAT_REQUIRE_RUNTIME_IMAGE: "1"' in workflow
+    assert "tests/test_runtime_image.py" in workflow
+    uses_lines = [
+        line.strip()
+        for line in workflow.splitlines()
+        if line.strip().startswith("uses:")
+    ]
+    assert uses_lines
+    for line in uses_lines:
+        revision = line.split("@", maxsplit=1)[1].split(maxsplit=1)[0]
+        assert len(revision) == 40
+        assert all(character in "0123456789abcdef" for character in revision)
 
 
 def test_release_workflow_pins_third_party_actions_to_full_commits() -> None:

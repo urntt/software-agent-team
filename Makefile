@@ -1,4 +1,4 @@
-.PHONY: install uninstall setup doctor validate loopback-check lock lock-runtime format format-check lint test check
+.PHONY: install uninstall setup doctor validate loopback-check lock lock-runtime format format-check lint typecheck test check
 
 UV ?= $(HOME)/.local/bin/uv
 OPENCLAW ?= $(CURDIR)/.sat/openclaw/bin/openclaw
@@ -42,6 +42,9 @@ format-check:
 
 lint:
 	$(UV) run ruff check .
+
+typecheck:
+	$(UV) run --frozen pyright
 
 test:
 	$(UV) run pytest

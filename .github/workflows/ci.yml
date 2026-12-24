@@ -45,3 +45,51 @@ jobs:
           if-no-files-found: warn
           retention-days: 0
           archive: true
+
+  typecheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out proposed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Python toolchain
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.0"
+          enable-cache: false
+
+      - name: Install locked project environment
+        run: uv sync --locked
+
+      - name: Run static type checking
+        run: uv run --frozen pyright
+
+  runtime-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out proposed source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Python toolchain
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.12.0"
+          enable-cache: false
+
+      - name: Install locked project environment
+        run: uv sync --locked
+
+      - name: Build the configured runtime image
+        run: docker build --tag sat-python-quality:phase1-v10 runtime/python
+
+      - name: Confirm the runtime image is present
+        run: docker image inspect --format '{{.Id}}' sat-python-quality:phase1-v10
+
+      - name: Run runtime-image tests without skipping
+        env:
+          SAT_REQUIRE_RUNTIME_IMAGE: "1"
+        run: uv run --frozen pytest tests/test_runtime_image.py -ra --tb=short
