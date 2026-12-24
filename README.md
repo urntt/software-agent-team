@@ -280,3 +280,7 @@ roadmap.
 - [Complete documentation index](docs/README.md)
 - [Contributor setup and checks](docs/development.md)
 - [Controlled evaluation runbook](docs/phase1-runbook.md)
+
+## License
+
+[MIT](LICENSE)
