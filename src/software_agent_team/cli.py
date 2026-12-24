@@ -98,11 +98,13 @@ from software_agent_team.planning import (
     AdaptivePlanningCoordinator,
     ApprovedPlanningResult,
     CapabilityTimeoutPolicy,
+    PlanningError,
     PlanningPolicy,
     PlanningRequest,
     PlanningRouteRuntime,
     PlanningStore,
     run_interactive_planning,
+    summarize_planning_failure_evidence,
 )
 from software_agent_team.process_lifecycle import ProcessLeaseStore
 from software_agent_team.product import (
@@ -239,6 +241,15 @@ DEFAULT_RUNS_ROOT = DEFAULT_STATE_ROOT / "runs"
 DEFAULT_WORKSPACES_ROOT = DEFAULT_STATE_ROOT / "workspaces"
 DEFAULT_OPENCLAW_BINARY = PROJECT_ROOT / ".sat" / "openclaw" / "bin" / "openclaw"
 EVALUATION_ITERATION_LIMIT = 2
+# Finite product-path loop and repair bounds. These stop unbounded Planning or
+# execution correction spend; they are not Agent, call, token, or iteration
+# ceilings. The approved TeamPlan remains the authority for team size and the
+# model-proposed iteration_limit. Callers may override any of these values,
+# including restoring None for an unbounded loop.
+PRODUCT_MAX_CLARIFICATION_ROUNDS = 3
+PRODUCT_MAX_PROPOSAL_REVISIONS = 3
+PRODUCT_RESPONSE_REPAIR_LIMIT = 2
+PRODUCT_ARTIFACT_REPAIR_LIMIT = 1
 
 
 @dataclass(frozen=True)
@@ -283,7 +294,7 @@ class _WorkflowLaunchOptions(_RuntimeLaunchOptions):
 class _AdaptiveWorkflowLaunchOptions(_RuntimeLaunchOptions):
     """Resolved inputs for one user-approved dynamic workflow."""
 
-    artifact_repair_limit: int | None = None
+    artifact_repair_limit: int | None = PRODUCT_ARTIFACT_REPAIR_LIMIT
     progress_handler: ProgressHandler | None = None
     budget_ledger: AgentBudgetLedger | None = None
     run_deadline_at: datetime | None = None
@@ -3498,8 +3509,23 @@ def _product_planning_policy(
     quality: QualityGateConfiguration,
     configuration: UserConfiguration,
     resource_authorization: TaskResourceAuthorization,
+    *,
+    max_clarification_rounds: int | None = PRODUCT_MAX_CLARIFICATION_ROUNDS,
+    max_proposal_revisions: int | None = PRODUCT_MAX_PROPOSAL_REVISIONS,
+    response_repair_limit: int | None = PRODUCT_RESPONSE_REPAIR_LIMIT,
+    max_agents: int | None = None,
+    max_iterations: int | None = None,
 ) -> PlanningPolicy:
-    """Compile user-authorized product resources into Planning authority."""
+    """Compile user-authorized product resources into Planning authority.
+
+    Clarification, proposal-revision, and response-repair loops use finite
+    defaults so a non-converging Planning session cannot spend without bound.
+    Agent count and iteration count stay unset here: the user approves the
+    proposed team and ``iteration_limit`` before execution, and ordinary
+    product work is authorized by the task USD ceiling rather than a hidden
+    Agent or iteration cap. Pass an explicit value, including ``None``, to
+    override any of these defaults.
+    """
 
     provider_activity = CapabilityTimeoutPolicy(
         default_seconds=0,
@@ -3507,13 +3533,14 @@ def _product_planning_policy(
     )
 
     return PlanningPolicy(
-        max_clarification_rounds=None,
-        max_proposal_revisions=None,
+        max_clarification_rounds=max_clarification_rounds,
+        max_proposal_revisions=max_proposal_revisions,
+        response_repair_limit=response_repair_limit,
         planning_timeout_seconds=0,
-        max_agents=None,
+        max_agents=max_agents,
         max_concurrency=configuration.max_concurrency,
         max_review_agents=None,
-        max_iterations=None,
+        max_iterations=max_iterations,
         run_deadline_seconds=resource_authorization.run_deadline_seconds,
         budget=AgentBudget(
             authority=BudgetAuthority.USER_TASK,
@@ -3729,6 +3756,12 @@ def _run_product_planning(
                 cleanup_run_sandbox_containers(**cleanup_arguments)
             except Exception as cleanup_error:
                 error.add_note(f"Planning sandbox cleanup also failed: {cleanup_error}")
+            if isinstance(error, PlanningError):
+                raise _planning_failure_error(
+                    error,
+                    planning_root=state_paths.planning,
+                    run_id=request.run_id,
+                ) from error
             raise
         cleanup = cleanup_run_sandbox_containers(**cleanup_arguments)
         print(
@@ -3736,6 +3769,22 @@ def _run_product_planning(
             f"removed {len(cleanup.removed)} bootstrap sandbox container(s)"
         )
         return approved
+
+
+def _planning_failure_error(
+    error: PlanningError,
+    *,
+    planning_root: Path,
+    run_id: str,
+) -> PlanningError:
+    """Attach the saved Planning evidence path and last correction diagnostic."""
+
+    evidence_directory = planning_root / run_id
+    lines = [str(error), f"Planning evidence: {evidence_directory}"]
+    diagnostic = summarize_planning_failure_evidence(evidence_directory)
+    if diagnostic is not None:
+        lines.append(f"Last correction diagnostic: {diagnostic}")
+    return PlanningError("\n".join(lines))
 
 
 def _load_final_report(path: Path, *, expected_sha256: str) -> FinalReport:
@@ -4239,7 +4288,7 @@ def _run_product(
                     output_cost_per_million_usd=(
                         configuration.output_cost_per_million_usd
                     ),
-                    artifact_repair_limit=None,
+                    artifact_repair_limit=PRODUCT_ARTIFACT_REPAIR_LIMIT,
                     progress_handler=renderer,
                     budget_ledger=budget_ledger,
                     run_deadline_at=resource_authorization.deadline_at,

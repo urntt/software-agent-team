@@ -737,10 +737,15 @@ workspace scope and is rejected rather than silently widened.
 
 When two implementation or integration Agents have equal or nested workspace
 scopes, their dependency graph must order them before the proposal can be shown
-for approval. Planning reports every involved Agent and exposes only those
-Agents' dependency arrays for typed correction; it does not choose which writer
-runs first. Disjoint writer scopes may remain parallel. The compiled TeamPlan
-rechecks the same shared scope relation as a final authority boundary.
+for approval. Planning reports every involved Agent, names the overlapping
+scopes, and exposes those Agents' dependency arrays and workspace scopes for
+typed correction. The correction may add a dependency so one writer waits, or
+narrow the overlapping scopes so they become disjoint. The controller does not
+choose which writer runs first and does not rewrite the proposal itself.
+Disjoint writer scopes may remain parallel. The compiled TeamPlan rechecks the
+same shared scope relation as a final authority boundary. If Planning cannot
+converge, the product CLI prints the saved `planning/<run_id>/` evidence
+directory and a concise last correction diagnostic.
 
 Acceptance criteria have two distinct owners. The Planner defines
 task-specific criteria and must bind every one of them to at least one
@@ -920,7 +925,9 @@ is deterministic; whether the presentation is understandable remains a real
 user test.
 
 The default overview emphasizes task-specific product decisions, requirements,
-assumptions, risks, assignments, and approval boundaries. It shows the
+assumptions, risks, assignments, and approval boundaries. It highlights the
+model-proposed implementation iteration count before approval so the user can
+accept or edit that value before any execution Agent is created. It shows the
 specialization label beside each Agent's display name, so two Review Agents
 with identical proposed names or responsibility text remain distinguishable.
 The label reflects the Controller's approved role and does not change authority.

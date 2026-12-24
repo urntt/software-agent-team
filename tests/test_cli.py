@@ -1125,6 +1125,15 @@ def test_product_planning_uses_one_bootstrap_agent_and_cleans_it(
     assert coordinator.executor.process_lease_store.root == state_paths.process_leases
     assert coordinator.policy.max_concurrency == 4
     assert coordinator.policy.max_review_agents is None
+    assert coordinator.policy.max_clarification_rounds == (
+        cli.PRODUCT_MAX_CLARIFICATION_ROUNDS
+    )
+    assert coordinator.policy.max_proposal_revisions == (
+        cli.PRODUCT_MAX_PROPOSAL_REVISIONS
+    )
+    assert coordinator.policy.response_repair_limit == cli.PRODUCT_RESPONSE_REPAIR_LIMIT
+    assert coordinator.policy.max_agents is None
+    assert coordinator.policy.max_iterations is None
     assert coordinator.policy.require_review_agent
     assert coordinator.policy.planning_timeout_seconds == 0
     implementation_timeout = coordinator.policy.capability_timeouts[
@@ -1562,6 +1571,33 @@ def test_product_policy_never_derives_per_agent_wall_clock_limits() -> None:
         (timeout.default_seconds, timeout.ceiling_seconds)
         for timeout in policy.capability_timeouts.values()
     } == {(0, 0)}
+    assert policy.max_clarification_rounds == cli.PRODUCT_MAX_CLARIFICATION_ROUNDS
+    assert policy.max_proposal_revisions == cli.PRODUCT_MAX_PROPOSAL_REVISIONS
+    assert policy.response_repair_limit == cli.PRODUCT_RESPONSE_REPAIR_LIMIT
+    assert policy.max_agents is None
+    assert policy.max_iterations is None
+    overridden = cli._product_planning_policy(
+        quality,
+        configuration,
+        task_resource_authorization(configuration),
+        max_clarification_rounds=None,
+        max_proposal_revisions=None,
+        response_repair_limit=None,
+        max_agents=6,
+        max_iterations=4,
+    )
+    assert overridden.max_clarification_rounds is None
+    assert overridden.max_proposal_revisions is None
+    assert overridden.response_repair_limit is None
+    assert overridden.max_agents == 6
+    assert overridden.max_iterations == 4
+    assert cli.PRODUCT_ARTIFACT_REPAIR_LIMIT == 1
+    assert (
+        cli._AdaptiveWorkflowLaunchOptions.__dataclass_fields__[
+            "artifact_repair_limit"
+        ].default
+        == cli.PRODUCT_ARTIFACT_REPAIR_LIMIT
+    )
 
 
 def test_dynamic_product_launch_uses_approved_agents_and_manual_scope(
@@ -3936,6 +3972,44 @@ def test_cli_rejects_invalid_json(
 
     assert main(["validate-handoff", str(invalid)]) == 1
     assert "error:" in capsys.readouterr().out
+
+
+def test_cli_prints_planning_evidence_and_last_correction_diagnostic(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    evidence = tmp_path / "planning" / "sat-overlap"
+    error = cli.PlanningError(
+        "Planning response remained invalid: overlapping writer workspace scopes"
+    )
+    annotated = cli._planning_failure_error(
+        error,
+        planning_root=tmp_path / "planning",
+        run_id="sat-overlap",
+    )
+    assert f"Planning evidence: {evidence}" in str(annotated)
+    assert "Last correction diagnostic:" not in str(annotated)
+
+    def fail_dispatch(_args: object) -> int:
+        raise cli.PlanningError(
+            "Planning response remained invalid: overlapping writer workspace "
+            "scopes must be dependency ordered or made disjoint\n"
+            f"Planning evidence: {evidence}\n"
+            "Last correction diagnostic: no_improvement | "
+            "planning_writer_workspace_dependency_order: overlapping writer "
+            "workspace scopes must be dependency ordered or made disjoint"
+        )
+
+    monkeypatch.setattr(cli, "_dispatch_main", fail_dispatch)
+    teams = REPOSITORY_ROOT / "configs" / "teams.json"
+
+    assert main(["list-teams", "--config", str(teams)]) == 1
+    output = capsys.readouterr().out
+    assert "error: Planning response remained invalid:" in output
+    assert f"Planning evidence: {evidence}" in output
+    assert "Last correction diagnostic:" in output
+    assert "planning_writer_workspace_dependency_order" in output
 
 
 def test_cli_prepares_the_frozen_benchmark_seed(

@@ -195,6 +195,10 @@ def test_planning_overview_separates_constraint_authority_without_losing_data() 
         "Use only the standard library at runtime.",
     ]
     overview = render_planning_overview(preview)
+    assert (
+        "Proposed implementation iterations: 2 "
+        "(approve this count before execution; choose e to edit safe limits)"
+    ) in overview
     assert "Fixed policy details: hidden" in overview
     assert "Use the versioned uv environment" not in overview
     assert "Additional task constraints proposed by Planning:" in overview
@@ -241,6 +245,7 @@ def test_readable_overviews_keep_full_traceability_in_explicit_details() -> None
         visibility="compact",
         color=True,
     )
+    assert "Proposed implementation iterations: 2" in compact
     detailed = render_planning_overview(preview, visibility="detailed")
 
     assert "\x1b[1;36mPlanning overview\x1b[0m" in compact
@@ -6598,10 +6603,13 @@ def test_overlapping_writer_scopes_offer_typed_dependency_correction(
     invalid_payload = json.loads(response(proposal_response()))
     invalid_payload["proposal"] = planning._planning_proposal_body_for_model(invalid)
     correction_base, _ = planning._normalize_planning_response_payload(invalid_payload)
-    dependency_paths = (
+    correction_paths = (
         "/proposal/agents/0/dependencies",
+        "/proposal/agents/0/workspace_scope",
         "/proposal/agents/1/dependencies",
+        "/proposal/agents/1/workspace_scope",
         "/proposal/agents/2/dependencies",
+        "/proposal/agents/2/workspace_scope",
     )
     executor = ScriptedAgentExecutor(
         [
@@ -6609,11 +6617,11 @@ def test_overlapping_writer_scopes_offer_typed_dependency_correction(
             correction_response(
                 correction_base,
                 {
-                    dependency_paths[0]: [],
-                    dependency_paths[1]: ["cli_developer"],
-                    dependency_paths[2]: ["integration_developer"],
+                    "/proposal/agents/0/dependencies": [],
+                    "/proposal/agents/1/dependencies": ["cli_developer"],
+                    "/proposal/agents/2/dependencies": ["integration_developer"],
                 },
-                target_paths=dependency_paths,
+                target_paths=correction_paths,
             ),
         ]
     )
@@ -6635,10 +6643,15 @@ def test_overlapping_writer_scopes_offer_typed_dependency_correction(
     assert created.body.agents[2].dependencies == ("integration_developer",)
     first = store.load_turn(request().run_id, 1)
     assert first.response_validation is not None
-    assert first.response_validation.correction_paths == dependency_paths
+    assert first.response_validation.correction_paths == correction_paths
     assert {issue.invariant_id for issue in first.response_validation.issues} == {
         "planning_writer_workspace_dependency_order"
     }
+    assert all(
+        "ordered or made disjoint" in issue.message
+        and "does not choose writer order" in issue.message
+        for issue in first.response_validation.issues
+    )
     assert {
         subject.identifier
         for issue in first.response_validation.issues
@@ -6664,6 +6677,139 @@ def test_overlapping_writer_scopes_offer_typed_dependency_correction(
         ("test_author",),
         ("acceptance_tester", "quality_reviewer"),
     )
+
+
+def _overlapping_writer_proposal() -> PlanningProposalBody:
+    body = proposal_body()
+    integration_writer = ProposedAgent(
+        id="integration_developer",
+        label="Integration Developer",
+        responsibility="Integrate reporting with the complete command-line flow.",
+        rationale="The proposed split assigns reporting to a second writer.",
+        capability=AgentCapability.INTEGRATION,
+        specialization=AgentSpecialization.SYSTEM_INTEGRATION,
+        stage_id="implement",
+        workspace_scope="repository",
+        workload=AgentWorkload.ROUTINE,
+    )
+    test_writer = ProposedAgent(
+        id="test_author",
+        label="Test Author",
+        responsibility="Implement end-to-end fixtures for the integrated CLI.",
+        rationale="The proposed split assigns fixtures to a third writer.",
+        capability=AgentCapability.IMPLEMENTATION,
+        specialization=AgentSpecialization.PRODUCT_IMPLEMENTATION,
+        stage_id="implement",
+        workspace_scope="repository/tests",
+        workload=AgentWorkload.ROUTINE,
+    )
+    quality_agents = tuple(
+        agent.model_copy(
+            update={
+                "dependencies": (
+                    "cli_developer",
+                    integration_writer.id,
+                    test_writer.id,
+                ),
+            }
+        )
+        for agent in body.agents[1:]
+    )
+    return body.model_copy(
+        update={
+            "agents": (
+                body.agents[0],
+                integration_writer,
+                test_writer,
+                *quality_agents,
+            ),
+            "tasks": (
+                body.tasks[0].model_copy(update={"acceptance_criteria": ("AC_SCAN",)}),
+                ProposedTask(
+                    id="TASK_REPORT",
+                    owner_agent_id=integration_writer.id,
+                    description="Integrate actionable reporting into the CLI.",
+                    acceptance_criteria=("AC_REPORT",),
+                    expected_paths=("src", "tests"),
+                ),
+                ProposedTask(
+                    id="TASK_FIXTURES",
+                    owner_agent_id=test_writer.id,
+                    description="Implement end-to-end fixtures for the CLI.",
+                    acceptance_criteria=("AC_SCAN",),
+                    expected_paths=("tests",),
+                ),
+            ),
+        }
+    )
+
+
+def test_overlapping_writer_scopes_fail_closed_when_correction_does_not_converge(
+    tmp_path: Path,
+) -> None:
+    import software_agent_team.cli as cli
+
+    invalid = _overlapping_writer_proposal()
+    invalid_payload = json.loads(response(proposal_response()))
+    invalid_payload["proposal"] = planning._planning_proposal_body_for_model(invalid)
+    correction_base, _ = planning._normalize_planning_response_payload(invalid_payload)
+    correction_paths = (
+        "/proposal/agents/0/dependencies",
+        "/proposal/agents/0/workspace_scope",
+        "/proposal/agents/1/dependencies",
+        "/proposal/agents/1/workspace_scope",
+        "/proposal/agents/2/dependencies",
+        "/proposal/agents/2/workspace_scope",
+    )
+    executor = ScriptedAgentExecutor(
+        [
+            json.dumps(invalid_payload),
+            correction_response(
+                correction_base,
+                {
+                    "/proposal/agents/0/dependencies": [],
+                    "/proposal/agents/1/dependencies": [],
+                    "/proposal/agents/2/dependencies": [],
+                },
+                target_paths=correction_paths,
+            ),
+        ]
+    )
+    store = PlanningStore(tmp_path / "planning")
+    coordinator = AdaptivePlanningCoordinator(
+        executor=executor,
+        store=store,
+        policy=policy(response_repair_limit=2),
+        clock=AdvancingClock(),
+    )
+
+    with pytest.raises(PlanningError, match="remained invalid") as captured:
+        coordinator.start(
+            request(),
+            answer_question=lambda _question: pytest.fail("unexpected question"),
+        )
+
+    assert len(executor.requests) == 2
+    failed = store.load_turn(request().run_id, 2)
+    assert (
+        failed.semantic_correction_outcome is SemanticCorrectionOutcome.NO_IMPROVEMENT
+    )
+    summary = planning.summarize_planning_failure_evidence(
+        store.root / request().run_id
+    )
+    assert summary is not None
+    assert "no_improvement" in summary
+    assert "planning_writer_workspace_dependency_order" in summary
+    annotated = cli._planning_failure_error(
+        captured.value,
+        planning_root=store.root,
+        run_id=request().run_id,
+    )
+    message = str(annotated)
+    assert f"Planning evidence: {store.root / request().run_id}" in message
+    assert "Last correction diagnostic:" in message
+    assert "planning_writer_workspace_dependency_order" in message
+    assert store.load_session(request().run_id).status is PlanningSessionStatus.FAILED
 
 
 def test_quality_dependency_correction_reverses_one_direct_edge_atomically(
