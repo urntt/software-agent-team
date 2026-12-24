@@ -57,6 +57,23 @@ the requested target before activation, preserves the prior version on failure,
 and can refresh an outdated update engine without asking the user to delete
 configuration or run state.
 
+To download the published assets, verify `SHA256SUMS`, and only then run the
+bootstrap:
+
+```bash
+release=https://github.com/urntt/software-agent-team/releases/latest/download
+curl -fsSLO "$release/SHA256SUMS"
+curl -fsSLO "$release/bootstrap.sh"
+curl -fsSLO "$release/sat-release.json"
+sha256sum --check SHA256SUMS
+bash bootstrap.sh && exec "${SHELL:-/bin/bash}" -l
+```
+
+`SHA256SUMS` covers `bootstrap.sh` and `sat-release.json`. Run the check in an
+empty directory so a mismatched digest stops the install before any downloaded
+script executes. The quick `curl | bash` path remains the shortest supported
+install.
+
 If no stable release has been published yet, the command stops without
 installing `main` and explains that the stable channel is unavailable. A
 developer may explicitly choose the separate dev channel as documented in the
@@ -275,6 +292,7 @@ roadmap.
 ## Documentation
 
 - [Installation, configuration, updating, and uninstallation](docs/installation.md)
+- [Architecture overview and module map](docs/architecture-overview.md)
 - [Current implementation status and evidence](STATUS.md)
 - [Product direction and architecture](VISION.md)
 - [Complete documentation index](docs/README.md)

@@ -95,6 +95,26 @@ def test_stream_only_projects_current_session_visible_events_and_redacts(
     assert "OPAQUE" not in submission.model_dump_json()
 
 
+def test_display_text_redacts_regex_credentials_across_source_bound() -> None:
+    credentials = (
+        "sk-regexonlysecretvalue123456",
+        "Bearer regexOnlyBearerTokenValue",
+        "api_key=regexOnlyAssignmentSecret",
+        "password=regexOnlyPasswordSecret",
+    )
+    for credential in credentials:
+        straddling = "n" * (65536 - 13) + " " + credential
+        preview = display_text(straddling, limit=1000, tail=True)
+        assert credential[:12] not in preview
+        assert credential not in preview
+        assert preview.endswith("[redacted]")
+    clipped_marker = "n" * (65536 - 4) + " sk-regexonlysecretvalue123456"
+    clipped_preview = display_text(clipped_marker, limit=1000, tail=True)
+    assert "sk-" not in clipped_preview
+    assert "regexonly" not in clipped_preview
+    assert clipped_preview.endswith("[redacted]")
+
+
 def test_native_frames_bind_private_run_id_without_session_id_and_reset_text() -> None:
     def frame(kind, delta="", **metadata):
         return {

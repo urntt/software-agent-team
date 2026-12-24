@@ -41,22 +41,55 @@ def colorize_metrics(lines: Iterable[str], *, color: bool) -> list[str]:
     return result
 
 
+_SOURCE_LIMIT = 65536
+
+
+def _environment_secrets() -> tuple[str, ...]:
+    return tuple(
+        secret
+        for name, secret in os.environ.items()
+        if (
+            any(word in name.upper() for word in ("KEY", "TOKEN", "PASSWORD", "SECRET"))
+            and len(secret) >= 8
+        )
+    )
+
+
+def _source_for_credential_redaction(value: str) -> str:
+    """Keep credentials that straddle the source bound visible to redaction."""
+
+    if len(value) <= _SOURCE_LIMIT:
+        return value
+    end = _SOURCE_LIMIT
+    for secret in _environment_secrets():
+        position = value.find(secret, max(0, _SOURCE_LIMIT - len(secret)))
+        while 0 <= position < _SOURCE_LIMIT:
+            end = max(end, position + len(secret))
+            position = value.find(secret, position + 1)
+    # Search past the source bound so a regex match that starts inside the
+    # window can finish, while keeping the scan bounded.
+    scan = value[: min(len(value), max(end, _SOURCE_LIMIT * 2))]
+    for pattern in (_SECRET_ASSIGNMENT, _KEY):
+        for match in pattern.finditer(scan):
+            if match.start() >= _SOURCE_LIMIT:
+                break
+            end = max(end, match.end())
+    return value[: min(len(value), end)]
+
+
 def display_text(value: str, *, limit: int = 600, tail: bool = False) -> str:
     """Redact credential-shaped text, remove reasoning tags, and bound output."""
 
     # Redact before truncation so a clipped credential cannot become a prefix leak.
-    text = value[:65536]
-    for name, secret in os.environ.items():
-        if (
-            any(word in name.upper() for word in ("KEY", "TOKEN", "PASSWORD", "SECRET"))
-            and len(secret) >= 8
-        ):
-            text = text.replace(secret, "[redacted]")
-            # The raw stream can already end inside a credential. Remove its
-            # recognizable suffix prefix before choosing a bounded visible tail.
-            start = text.rfind(secret[:8], max(0, len(text) - len(secret)))
-            if start >= 0 and secret.startswith(text[start:]):
-                text = text[:start] + "[redacted]"
+    secrets = _environment_secrets()
+    text = _source_for_credential_redaction(value)
+    for secret in secrets:
+        text = text.replace(secret, "[redacted]")
+        # The raw stream can already end inside a credential. Remove its
+        # recognizable suffix prefix before choosing a bounded visible tail.
+        start = text.rfind(secret[:8], max(0, len(text) - len(secret)))
+        if start >= 0 and secret.startswith(text[start:]):
+            text = text[:start] + "[redacted]"
     text = _SECRET_ASSIGNMENT.sub(r"\1[redacted]", text)
     text = _KEY.sub("[redacted]", text)
     text = _REASONING.sub("", text)

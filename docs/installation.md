@@ -105,6 +105,23 @@ bash -o pipefail -c 'curl -fsSL \
   | bash' && exec "${SHELL:-/bin/bash}" -l
 ```
 
+To inspect the published assets before executing the bootstrap, download them,
+verify the release checksums, and then run the verified script:
+
+```bash
+release=https://github.com/urntt/software-agent-team/releases/latest/download
+curl -fsSLO "$release/SHA256SUMS"
+curl -fsSLO "$release/bootstrap.sh"
+curl -fsSLO "$release/sat-release.json"
+sha256sum --check SHA256SUMS
+bash bootstrap.sh && exec "${SHELL:-/bin/bash}" -l
+```
+
+`SHA256SUMS` lists the SHA-256 digests of `bootstrap.sh` and
+`sat-release.json`. Perform the download and check in an empty directory. A
+failed `sha256sum --check` stops the install before `bootstrap.sh` runs. The
+one-command `curl | bash` path above remains the shortest supported install.
+
 The final login-shell step activates the standard user-local command path on a
 new device. The only next product command is:
 
